@@ -1,0 +1,65 @@
+name: Обновить кои
+
+on:
+  schedule:
+    - cron: '20 0 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the generated GIF
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency: profile-koi
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/pond-venv"
+          "$RUNNER_TEMP/pond-venv/bin/python" -m pip install --only-binary=:all: Pillow==12.2.0
+      - uses: yalongwastaken/git-koi@7305e9b1fadee6f43d3b4fa543a25d4cde79856e
+        with:
+          login: madKULOLO
+          body: asagi
+          output-dir: render
+      - run: '"$RUNNER_TEMP/pond-venv/bin/python" scripts/pond.py render/koi.gif render/pond.gif'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pond
+          path: render/pond.gif
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: render
+    if: github.event_name == 'schedule' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pond
+          path: assets
+      - name: Сохранить пруд
+        shell: bash
+        run: |
+          file=assets/pond.gif
+          [[ "$(head -c 6 "$file")" =~ ^GIF8[79]a$ ]]
+          test "$(wc -c < "$file")" -lt 10000000
+          git add -- "$file"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Обновить кои'
+            git push origin HEAD:main
+          fi
